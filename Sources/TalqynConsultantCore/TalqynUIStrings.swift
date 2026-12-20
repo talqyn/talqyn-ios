@@ -75,6 +75,7 @@ public struct TalqynUIStrings: Sendable {
     public var send: String
     public var stop: String
     public var answerReady: String
+    @available(*, deprecated, message: "Not shown: a product card without a rating has no rating line.")
     public var noReviews: String
     public var historyTitle: String
     public var historyEmpty: String

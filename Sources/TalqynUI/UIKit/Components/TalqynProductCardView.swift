@@ -14,20 +14,23 @@ public enum TalqynProductCardLayout: Sendable {
     case vertical
 }
 
-/// The score, the stars, and the review count — or "no reviews".
+extension TalqynProduct {
+    var showsRating: Bool { (rating ?? 0) > 0 && reviewsCount > 0 }
+}
+
+/// The score, the stars, and the review count.
 final class TalqynRatingView: UIView {
+    private let content = UIStackView()
     private let scoreLabel = UILabel()
     private let starsStack = UIStackView()
     private let reviewsLabel = UILabel()
     private let theme: TalqynTheme
-    private let strings: TalqynUIStrings
     private let scoreFormatter: NumberFormatter
     private var stars: [UIImageView] = []
     private var heightConstraint: NSLayoutConstraint?
 
     init(theme: TalqynTheme, strings: TalqynUIStrings) {
         self.theme = theme
-        self.strings = strings
         // The score is written the way the copy's language writes a number:
         // `4,8` on a Russian screen, whatever the phone is set to.
         scoreFormatter = NumberFormatter()
@@ -55,16 +58,16 @@ final class TalqynRatingView: UIView {
         starsStack.spacing = 1
         stars.forEach { starsStack.addArrangedSubview($0) }
 
-        let stack = UIStackView(arrangedSubviews: [scoreLabel, starsStack, reviewsLabel])
-        stack.spacing = 4
-        stack.alignment = .center
-        stack.setCustomSpacing(6, after: starsStack)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
+        [scoreLabel, starsStack, reviewsLabel].forEach { content.addArrangedSubview($0) }
+        content.spacing = 4
+        content.alignment = .center
+        content.setCustomSpacing(6, after: starsStack)
+        content.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(content)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
-            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
-            stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+            content.leadingAnchor.constraint(equalTo: leadingAnchor),
+            content.centerYAnchor.constraint(equalTo: centerYAnchor),
+            content.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
         ])
         heightConstraint = talqynHeight(rowHeight)
     }
@@ -85,16 +88,20 @@ final class TalqynRatingView: UIView {
         }
     }
 
-    func configure(rating: Double?, reviews: Int) {
-        let hasRating = (rating ?? 0) > 0 && reviews > 0
-        scoreLabel.text = scoreFormatter.string(from: NSNumber(value: rating ?? 0))
-        scoreLabel.talqynSetHidden(!hasRating)
-        starsStack.talqynSetHidden(!hasRating)
-        let filled = Int((rating ?? 0).rounded())
+    func configure(product: TalqynProduct, keepsEmptyLine: Bool) {
+        guard product.showsRating, let rating = product.rating else {
+            talqynSetHidden(!keepsEmptyLine)
+            content.talqynSetHidden(true)
+            return
+        }
+        talqynSetHidden(false)
+        content.talqynSetHidden(false)
+        scoreLabel.text = scoreFormatter.string(from: NSNumber(value: rating))
+        let filled = Int(rating.rounded())
         for (index, star) in stars.enumerated() {
             star.image = index < filled ? theme.icons.ratingStarFilled : theme.icons.ratingStar
         }
-        reviewsLabel.text = hasRating ? "(\(reviews))" : strings.noReviews
+        reviewsLabel.text = "(\(product.reviewsCount))"
     }
 }
 
@@ -180,7 +187,10 @@ final class TalqynProductCardView: TalqynTappableView, TalqynProductCard {
         self.product = product
         imageView.setImage(url: product.imageURL, loader: loader)
         titleLabel.text = product.title
-        ratingView.configure(rating: product.rating, reviews: product.reviewsCount)
+        // A catalog without ratings looks like a product nobody reviewed, so no
+        // "no reviews". A vertical card keeps the empty line to match its
+        // neighbours' height; a row gives it back.
+        ratingView.configure(product: product, keepsEmptyLine: layout.orientation == .vertical)
 
         let hasPrice = (product.price ?? 0) > 0
         priceLabel.talqynSetHidden(!hasPrice)
