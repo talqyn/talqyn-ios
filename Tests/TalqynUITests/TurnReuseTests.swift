@@ -166,5 +166,68 @@ final class TurnReuseTests: XCTestCase {
         XCTAssertGreaterThan(prices[0], 0)
         XCTAssertEqual(prices[0], prices[1], accuracy: 0.5, "the prices are on different lines")
     }
+
+    private func card(_ product: TalqynProduct, layout: TalqynProductCardView.Layout) -> TalqynProductCardView {
+        let card = TalqynProductCardView(theme: .default, strings: .en, price: .tenge, layout: layout)
+        card.configure(product: product, loader: TalqynURLImageLoader.shared)
+        return card
+    }
+
+    private enum RatingLine: Equatable { case rating, empty, none }
+
+    private func ratingLine(of card: UIView) throws -> RatingLine {
+        let line = try XCTUnwrap(find(TalqynRatingView.self, in: card).first)
+        if line.isHidden { return .none }
+        return line.subviews.allSatisfy(\.isHidden) ? .empty : .rating
+    }
+
+    private func titleToPrice(_ product: TalqynProduct, layout: TalqynProductCardView.Layout) -> CGFloat {
+        let shown = card(product, layout: layout)
+        shown.frame.size = shown.systemLayoutSizeFitting(
+            CGSize(width: layout == .row ? 358 : 170, height: 0),
+            withHorizontalFittingPriority: layout == .compact ? .fittingSizeLevel : .required,
+            verticalFittingPriority: .fittingSizeLevel
+        )
+        shown.layoutIfNeeded()
+        let labels = find(UILabel.self, in: shown)
+        guard let title = labels.first(where: { $0.text == product.title }),
+              let price = labels.first(where: { $0.text?.contains("₸") == true })
+        else { return -1 }
+        return price.convert(CGPoint.zero, to: shown).y - title.convert(CGPoint.zero, to: shown).y
+    }
+
+    func testWithoutARatingATileKeepsAnEmptyLineAndARowDropsIt() throws {
+        let rated = TalqynProduct(talqynID: 5, title: "Acer", rating: 4.8, reviewsCount: 213)
+        let unrated = [
+            TalqynProduct(talqynID: 1, title: "Acer"),
+            TalqynProduct(talqynID: 2, title: "Acer", rating: 4.5),
+            TalqynProduct(talqynID: 3, title: "Acer", reviewsCount: 12),
+            TalqynProduct(talqynID: 4, title: "Acer", rating: 0, reviewsCount: 12),
+        ]
+        for layout in [TalqynProductCardView.Layout.row, .compact, .tile] {
+            // One card drawn again for each product, as the transcript reuses them.
+            let shown = card(rated, layout: layout)
+            XCTAssertEqual(try ratingLine(of: shown), .rating, "\(layout)")
+            XCTAssertTrue(find(UILabel.self, in: shown).contains { $0.text == "(213)" }, "\(layout)")
+            for product in unrated {
+                shown.configure(product: product, loader: TalqynURLImageLoader.shared)
+                XCTAssertEqual(try ratingLine(of: shown), layout == .row ? RatingLine.none : .empty, "product \(product.talqynID), \(layout)")
+                XCTAssertFalse(find(UILabel.self, in: shown).contains { $0.text == "No reviews" }, "\(layout)")
+            }
+            shown.configure(product: rated, loader: TalqynURLImageLoader.shared)
+            XCTAssertEqual(try ratingLine(of: shown), .rating, "\(layout)")
+        }
+    }
+
+    func testOnlyARowGetsShorterWithoutARating() {
+        let withRating = TalqynProduct(talqynID: 1, title: "Acer", price: 100_000, rating: 4.8, reviewsCount: 213)
+        let without = TalqynProduct(talqynID: 2, title: "Acer", price: 100_000)
+        for layout in [TalqynProductCardView.Layout.compact, .tile] {
+            XCTAssertGreaterThan(titleToPrice(without, layout: layout), 0, "\(layout)")
+            XCTAssertEqual(titleToPrice(without, layout: layout), titleToPrice(withRating, layout: layout), accuracy: 0.5, "\(layout)")
+        }
+        XCTAssertGreaterThan(titleToPrice(without, layout: .row), 0)
+        XCTAssertLessThan(titleToPrice(without, layout: .row), titleToPrice(withRating, layout: .row) - 10)
+    }
 }
 #endif
